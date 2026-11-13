@@ -127,6 +127,30 @@ func (a *AOF) Replay(engine *store.Engine) (int, error) {
 	return commandCount, nil
 }
 
+// Sync forces flushing the AOF file buffer to physical disk.
+func (a *AOF) Sync() error {
+	a.mux.Lock()
+	defer a.mux.Unlock()
+	return a.file.Sync()
+}
+
+// Truncate clears the AOF file contents safely across OS file handles.
+func (a *AOF) Truncate() error {
+	a.mux.Lock()
+	defer a.mux.Unlock()
+
+	path := a.file.Name()
+	if err := a.file.Close(); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_TRUNC|os.O_APPEND, 0666)
+	if err != nil {
+		return err
+	}
+	a.file = file
+	return nil
+}
+
 // Close flushes and closes the AOF file.
 func (a *AOF) Close() error {
 	a.mux.Lock()
