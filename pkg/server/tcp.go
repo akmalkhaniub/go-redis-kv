@@ -39,7 +39,7 @@ func NewTCPServer(addr string, engine *store.Engine, aof *persistence.AOF) *TCPS
 	}
 }
 
-// Start listens and accepts TCP connections.
+	// Start listens and accepts TCP connections.
 func (s *TCPServer) Start() error {
 	l, err := net.Listen("tcp", s.addr)
 	if err != nil {
@@ -47,7 +47,7 @@ func (s *TCPServer) Start() error {
 	}
 	s.listener = l
 
-	slog.Info("Go-Redis TCP server ready for connections", "address", s.addr)
+	slog.Info("Go-Redis TCP server ready for connections", "address", l.Addr().String())
 
 	s.wg.Add(1)
 	go func() {
@@ -68,6 +68,14 @@ func (s *TCPServer) Start() error {
 	}()
 
 	return nil
+}
+
+// Addr returns the bound listener address, or the configured address if not yet started.
+func (s *TCPServer) Addr() string {
+	if s.listener != nil {
+		return s.listener.Addr().String()
+	}
+	return s.addr
 }
 
 func (s *TCPServer) handleConnection(conn net.Conn) {
@@ -124,10 +132,21 @@ func (s *TCPServer) dispatchCommand(args []string, writer *resp.Writer) {
 		}
 		key, value := args[1], args[2]
 		var ttl time.Duration
-		if len(args) >= 5 && strings.ToUpper(args[3]) == "EX" {
-			if seconds, err := strconv.Atoi(args[4]); err == nil {
-				ttl = time.Duration(seconds) * time.Second
+		if len(args) > 3 {
+			if strings.ToUpper(args[3]) != "EX" || len(args) < 5 {
+				_ = writer.WriteError("ERR syntax error")
+				return
 			}
+			seconds, err := strconv.Atoi(args[4])
+			if err != nil {
+				_ = writer.WriteError("ERR value is not an integer or out of range")
+				return
+			}
+			if seconds <= 0 {
+				_ = writer.WriteError("ERR invalid expire time in 'set' command")
+				return
+			}
+			ttl = time.Duration(seconds) * time.Second
 		}
 		s.engine.Set(key, value, ttl)
 		if s.aof != nil {
@@ -213,6 +232,9 @@ func (s *TCPServer) dispatchCommand(args []string, writer *resp.Writer) {
 		}
 		ok := s.engine.Expire(args[1], time.Duration(sec)*time.Second)
 		if ok {
+			if s.aof != nil {
+				_ = s.aof.WriteCommand(args)
+			}
 			_ = writer.WriteInteger(1)
 		} else {
 			_ = writer.WriteInteger(0)

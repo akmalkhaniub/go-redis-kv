@@ -120,6 +120,12 @@ func (a *AOF) Replay(engine *store.Engine) (int, error) {
 			}
 		case "FLUSHDB":
 			engine.FlushDB()
+		case "EXPIRE":
+			if len(cmdArgs) >= 3 {
+				if sec, e := strconv.Atoi(cmdArgs[2]); e == nil {
+					engine.Expire(cmdArgs[1], time.Duration(sec)*time.Second)
+				}
+			}
 		}
 		commandCount++
 	}
